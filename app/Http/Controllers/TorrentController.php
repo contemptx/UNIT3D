@@ -394,6 +394,7 @@ class TorrentController extends Controller
         $torrent = Torrent::create([
             'mediainfo'    => TorrentTools::anonymizeMediainfo($request->filled('mediainfo') ? $request->string('mediainfo') : null),
             'info_hash'    => Bencode::get_infohash($decodedTorrent),
+            'info_hash_v2' => Bencode::is_v2_or_hybrid($decodedTorrent) ? Bencode::get_infohash_v2($decodedTorrent) : null,
             'file_name'    => $fileName,
             'num_file'     => $meta['count'],
             'folder'       => Bencode::get_name($decodedTorrent),

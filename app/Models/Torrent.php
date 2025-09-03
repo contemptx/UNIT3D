@@ -140,6 +140,37 @@ class Torrent extends Model
         'info_hash',
     ];
 
+    public function getMagnetLinkAttribute(): ?string
+    {
+        if (!config('torrent.magnet')) {
+            return null;
+        }
+
+        $displayName = $this->name;
+
+        $xts = [];
+
+        if (!empty($this->info_hash)) {
+            $btihBase32 = \App\Helpers\Bencode::base32_encode_no_padding($this->info_hash);
+            $xts[] = 'xt=urn:btih:'.$btihBase32;
+        }
+
+        if (!empty($this->info_hash_v2)) {
+            $btmh = \App\Helpers\Bencode::v2_multihash_base32($this->info_hash_v2);
+            $xts[] = 'xt=urn:btmh:'.$btmh;
+        }
+
+        $params = [];
+        if (!empty($xts)) {
+            $params[] = implode('&', $xts);
+        }
+
+        $params[] = 'dn='.rawurlencode($displayName);
+
+        // "as" and "tr" need user context; callers should append when available
+        return 'magnet:?'.implode('&', $params);
+    }
+
     /**
      * This query is to be added to a raw select from the torrents table.
      *
@@ -184,6 +215,7 @@ class Torrent extends Model
             torrents.region_id,
             torrents.personal_release,
             LOWER(HEX(torrents.info_hash)) AS info_hash,
+            LOWER(HEX(torrents.info_hash_v2)) AS info_hash_v2,
             (
                 SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(
                     'user_id', history.user_id

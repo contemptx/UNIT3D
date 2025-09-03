@@ -82,10 +82,6 @@ class StoreTorrentRequest extends FormRequest
 
                     $v2 = Bencode::is_v2_or_hybrid($decodedTorrent);
 
-                    if ($v2) {
-                        $fail('BitTorrent v2 (BEP 52) is not supported!');
-                    }
-
                     try {
                         $meta = Bencode::get_meta($decodedTorrent);
                     } catch (Exception) {
@@ -98,14 +94,33 @@ class StoreTorrentRequest extends FormRequest
                         }
                     }
 
-                    $torrent = Torrent::withoutGlobalScope(ApprovedScope::class)->where('info_hash', '=', Bencode::get_infohash($decodedTorrent))->first();
+                    $torrent = Torrent::withoutGlobalScope(ApprovedScope::class)
+                        ->when(!$v2, fn ($q) => $q->where('info_hash', '=', Bencode::get_infohash($decodedTorrent)))
+                        ->when($v2, function ($q) use ($decodedTorrent) {
+                            $v1 = null;
+                            try {
+                                $v1 = Bencode::get_infohash($decodedTorrent);
+                            } catch (\Throwable) {
+                                // ignore, may be pure v2
+                            }
+
+                            $v2hash = Bencode::get_infohash_v2($decodedTorrent);
+
+                            return $q->where(function ($qq) use ($v1, $v2hash) {
+                                if ($v1 !== null) {
+                                    $qq->orWhere('info_hash', '=', $v1);
+                                }
+                                $qq->orWhere('info_hash_v2', '=', $v2hash);
+                            });
+                        })
+                        ->first();
 
                     if ($torrent !== null) {
                         match ($torrent->status) {
-                            ModerationStatus::PENDING   => $fail('A torrent with the same info_hash has already been uploaded and is pending moderation.'),
-                            ModerationStatus::APPROVED  => $fail('A torrent with the same info_hash has already been uploaded and has been approved.'),
-                            ModerationStatus::REJECTED  => $fail('A torrent with the same info_hash has already been uploaded and has been rejected.'),
-                            ModerationStatus::POSTPONED => $fail('A torrent with the same info_hash has already been uploaded and is currently postponed.'),
+                            ModerationStatus::PENDING   => $fail('A torrent with the same info-hash has already been uploaded and is pending moderation.'),
+                            ModerationStatus::APPROVED  => $fail('A torrent with the same info-hash has already been uploaded and has been approved.'),
+                            ModerationStatus::REJECTED  => $fail('A torrent with the same info-hash has already been uploaded and has been rejected.'),
+                            ModerationStatus::POSTPONED => $fail('A torrent with the same info-hash has already been uploaded and is currently postponed.'),
                         };
                     }
                 }
