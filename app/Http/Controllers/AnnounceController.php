@@ -239,10 +239,14 @@ final class AnnounceController extends Controller
             }
         }
 
-        foreach (['info_hash', 'peer_id'] as $item) {
-            if (\strlen((string) $queries[$item]) !== 20) {
-                throw new TrackerException(133, [':attribute' => $item, ':rule' => 20]);
-            }
+        // peer_id must be 20 bytes; info_hash can be 20 (v1) or 32 (v2)
+        if (\strlen((string) $queries['peer_id']) !== 20) {
+            throw new TrackerException(133, [':attribute' => 'peer_id', ':rule' => 20]);
+        }
+
+        $infoHashLen = \strlen((string) $queries['info_hash']);
+        if ($infoHashLen !== 20 && $infoHashLen !== 32) {
+            throw new TrackerException(133, [':attribute' => 'info_hash', ':rule' => '20 or 32']);
         }
 
         foreach (['port', 'uploaded', 'downloaded', 'left'] as $item) {
@@ -388,12 +392,16 @@ final class AnnounceController extends Controller
      */
     private function checkTorrent(string $infoHash, User $user): Torrent
     {
+        $hashHex = bin2hex($infoHash);
+        $isV2 = \strlen($infoHash) === 32;
+
         $torrent = cache()->remember(
-            'announce-torrents:by-infohash:'.$infoHash,
+            'announce-torrents:by-infohash:'.$hashHex,
             8 * 3600,
-            fn () => Torrent::withoutGlobalScope(ApprovedScope::class)
+            fn () use ($infoHash, $isV2) => Torrent::withoutGlobalScope(ApprovedScope::class)
                 ->select(['id', 'free', 'doubleup', 'seeders', 'leechers', 'times_completed', 'status'])
-                ->where('info_hash', '=', $infoHash)
+                ->when(!$isV2, fn ($q) => $q->where('info_hash', '=', $infoHash))
+                ->when($isV2, fn ($q) => $q->where('info_hash_v2', '=', $infoHash))
                 ->firstOr(fn (): string => '-1')
         );
 

@@ -217,6 +217,11 @@ class Bencode
         return sha1((string) self::bencode($t['info']), true);
     }
 
+    public static function get_infohash_v2($t): string
+    {
+        return hash('sha256', (string) self::bencode($t['info']), true);
+    }
+
     public static function get_meta($t): array
     {
         $result = [];
@@ -262,5 +267,37 @@ class Bencode
     public static function is_v2_or_hybrid($t): bool
     {
         return isset($t['piece layers']);
+    }
+
+    public static function base32_encode_no_padding(string $binary): string
+    {
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+        $bytes = array_values(unpack('C*', $binary));
+        $bits = 0;
+        $value = 0;
+        $output = '';
+
+        foreach ($bytes as $byte) {
+            $value = ($value << 8) | $byte;
+            $bits += 8;
+
+            while ($bits >= 5) {
+                $bits -= 5;
+                $output .= $alphabet[($value >> $bits) & 31];
+            }
+        }
+
+        if ($bits > 0) {
+            $output .= $alphabet[($value << (5 - $bits)) & 31];
+        }
+
+        return $output;
+    }
+
+    public static function v2_multihash_base32(string $sha256Digest): string
+    {
+        // Multihash: sha2-256 prefix 0x12, length 0x20, then 32-byte digest
+        $multihash = "\x12\x20".$sha256Digest;
+        return self::base32_encode_no_padding($multihash);
     }
 }

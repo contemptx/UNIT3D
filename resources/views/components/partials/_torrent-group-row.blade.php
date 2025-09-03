@@ -70,8 +70,26 @@
         </a>
     @endif
     @if (config('torrent.magnet') == 1)
+        @php
+            $xts = [];
+            if (!empty($torrent->info_hash)) {
+                $xts[] = 'xt=urn:btih:' . \App\Helpers\Bencode::base32_encode_no_padding($torrent->info_hash);
+            }
+            if (!empty($torrent->info_hash_v2)) {
+                $xts[] = 'xt=urn:btmh:' . \App\Helpers\Bencode::v2_multihash_base32($torrent->info_hash_v2);
+            }
+            $params = [];
+            if (!empty($xts)) {
+                $params[] = implode('&', $xts);
+            }
+            $params[] = 'dn=' . rawurlencode($torrent->name);
+            $params[] = 'as=' . route('torrent.download.rsskey', ['id' => $torrent->id, 'rsskey' => auth()->user()->rsskey]);
+            $params[] = 'tr=' . route('announce', ['passkey' => auth()->user()->passkey]);
+            $params[] = 'xl=' . $torrent->size;
+            $magnet = 'magnet:?' . implode('&', $params);
+        @endphp
         <a
-            href="magnet:?dn={{ $torrent->name }}&xt=urn:btih:{{ bin2hex($torrent->info_hash) }}&as={{ route('torrent.download.rsskey', ['id' => $torrent->id, 'rsskey' => auth()->user()->rsskey]) }}&tr={{ route('announce', ['passkey' => auth()->user()->passkey]) }}&xl={{ $torrent->size }}"
+            href="{{ $magnet }}"
             title="{{ __('common.magnet') }}"
         >
             <i class="{{ config('other.font-awesome') }} fa-magnet"></i>

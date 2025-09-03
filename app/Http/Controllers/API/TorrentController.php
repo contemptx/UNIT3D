@@ -123,6 +123,7 @@ class TorrentController extends BaseController
         // Move and decode the torrent temporarily
         $decodedTorrent = TorrentTools::normalizeTorrent($requestFile);
         $infohash = Bencode::get_infohash($decodedTorrent);
+        $infohashV2 = Bencode::is_v2_or_hybrid($decodedTorrent) ? Bencode::get_infohash_v2($decodedTorrent) : null;
 
         try {
             $meta = Bencode::get_meta($decodedTorrent);
@@ -149,6 +150,7 @@ class TorrentController extends BaseController
         $torrent->mediainfo = TorrentTools::anonymizeMediainfo($request->filled('mediainfo') ? $request->string('mediainfo') : null);
         $torrent->bdinfo = $request->input('bdinfo');
         $torrent->info_hash = $infohash;
+        $torrent->info_hash_v2 = $infohashV2;
         $torrent->file_name = $fileName;
         $torrent->num_file = $meta['count'];
         $torrent->folder = Bencode::get_name($decodedTorrent);
@@ -715,7 +717,29 @@ class TorrentController extends BaseController
         // Auth keys must not be cached
         $torrents->through(function ($torrent) {
             $torrent['attributes']['download_link'] = route('torrent.download.rsskey', ['id' => $torrent['id'], 'rsskey' => auth(AuthGuard::API->value)->user()->rsskey]);
-            $torrent['attributes']['magnet_link'] = config('torrent.magnet') ? 'magnet:?dn='.$torrent['attributes']['name'].'&xt=urn:btih:'.$torrent['attributes']['info_hash'].'&as='.route('torrent.download.rsskey', ['id' => $torrent['id'], 'rsskey' => auth(AuthGuard::API->value)->user()->rsskey]).'&tr='.route('announce', ['passkey' => auth('api')->user()->passkey]).'&xl='.$torrent['attributes']['size'] : null;
+
+            if (config('torrent.magnet')) {
+                $xts = [];
+                if (!empty($torrent['attributes']['info_hash'])) {
+                    $btihBase32 = \App\Helpers\Bencode::base32_encode_no_padding(hex2bin($torrent['attributes']['info_hash'])) ;
+                    $xts[] = 'xt=urn:btih:'.$btihBase32;
+                }
+                if (!empty($torrent['attributes']['info_hash_v2'])) {
+                    $btmh = \App\Helpers\Bencode::v2_multihash_base32(hex2bin($torrent['attributes']['info_hash_v2']));
+                    $xts[] = 'xt=urn:btmh:'.$btmh;
+                }
+                $params = [];
+                if (!empty($xts)) {
+                    $params[] = implode('&', $xts);
+                }
+                $params[] = 'dn='.rawurlencode($torrent['attributes']['name']);
+                $params[] = 'as='.route('torrent.download.rsskey', ['id' => $torrent['id'], 'rsskey' => auth(AuthGuard::API->value)->user()->rsskey]);
+                $params[] = 'tr='.route('announce', ['passkey' => auth('api')->user()->passkey]);
+                $params[] = 'xl='.$torrent['attributes']['size'];
+                $torrent['attributes']['magnet_link'] = 'magnet:?'.implode('&', $params);
+            } else {
+                $torrent['attributes']['magnet_link'] = null;
+            }
 
             return $torrent;
         });
