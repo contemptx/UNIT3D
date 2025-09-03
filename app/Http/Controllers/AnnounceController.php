@@ -240,8 +240,18 @@ final class AnnounceController extends Controller
         }
 
         foreach (['info_hash', 'peer_id'] as $item) {
-            if (\strlen((string) $queries[$item]) !== 20) {
-                throw new TrackerException(133, [':attribute' => $item, ':rule' => 20]);
+            $length = \strlen((string) $queries[$item]);
+            
+            if ($item === 'info_hash') {
+                // Allow both v1 (20 bytes) and v2 (32 bytes) info_hash
+                if (!\in_array($length, [20, 32])) {
+                    throw new TrackerException(133, [':attribute' => $item, ':rule' => '20 or 32']);
+                }
+            } else {
+                // peer_id can be 20 bytes (v1) or up to 32 bytes (v2)
+                if ($length < 20 || $length > 32) {
+                    throw new TrackerException(133, [':attribute' => $item, ':rule' => '20-32']);
+                }
             }
         }
 
@@ -392,16 +402,19 @@ final class AnnounceController extends Controller
             'announce-torrents:by-infohash:'.$infoHash,
             8 * 3600,
             fn () => Torrent::withoutGlobalScope(ApprovedScope::class)
-                ->select(['id', 'free', 'doubleup', 'seeders', 'leechers', 'times_completed', 'status'])
-                ->where('info_hash', '=', $infoHash)
+                ->select(['id', 'free', 'doubleup', 'seeders', 'leechers', 'times_completed', 'status', 'meta_version'])
+                ->byInfoHash($infoHash)
                 ->firstOr(fn (): string => '-1')
         );
 
         // If Torrent Doesn't Exist Return Error to Client
         if ($torrent === '-1') {
+            $hashVersion = \strlen($infoHash) === 32 ? 2 : 1;
+            
             UnregisteredInfoHash::upsert([
-                'user_id'   => $user->id,
-                'info_hash' => $infoHash,
+                'user_id'      => $user->id,
+                'info_hash'    => $infoHash,
+                'hash_version' => $hashVersion,
             ], ['info_hash', 'user_id']);
 
             throw new TrackerException(150);

@@ -31,20 +31,45 @@ class TorrentTools
     {
         $result = Bencode::bdecode_file($torrentFile->getRealPath());
 
-        // Whitelisted keys
-        $result = array_intersect_key($result, [
+        // Detect if this is a v2 or hybrid torrent
+        $metaVersion = Bencode::get_meta_version($result);
+        
+        // Base whitelisted keys for all versions
+        $allowedKeys = [
             'comment'    => '',
             'created by' => '',
             'encoding'   => '',
             'info'       => '',
-        ]);
-        $result['info'] = array_intersect_key($result['info'], [
-            'files'        => '',
-            'length'       => '',
+        ];
+        
+        // Add v2-specific keys
+        if ($metaVersion >= 2) {
+            $allowedKeys['piece layers'] = '';
+            $allowedKeys['meta version'] = '';
+        }
+        
+        $result = array_intersect_key($result, $allowedKeys);
+        
+        // Base info keys for all versions
+        $allowedInfoKeys = [
             'name'         => '',
             'piece length' => '',
-            'pieces'       => '',
-        ]);
+        ];
+        
+        // v1-specific keys
+        if ($metaVersion === 1 || $metaVersion === 3) { // v1 or hybrid
+            $allowedInfoKeys['files'] = '';
+            $allowedInfoKeys['length'] = '';
+            $allowedInfoKeys['pieces'] = '';
+        }
+        
+        // v2-specific keys
+        if ($metaVersion >= 2) { // v2 or hybrid
+            $allowedInfoKeys['meta version'] = '';
+            $allowedInfoKeys['file tree'] = '';
+        }
+        
+        $result['info'] = array_intersect_key($result['info'], $allowedInfoKeys);
 
         $result['info']['source'] = config('torrent.source');
         $result['info']['private'] = 1;
@@ -222,5 +247,110 @@ class TorrentTools
 
         // unique keywords only (case insensitive)
         return array_values(array_intersect_key($keywords, array_unique(array_map('strtolower', $keywords))));
+    }
+
+    /**
+     * Get torrent files for v2 torrents using file tree structure.
+     *
+     * @param array<mixed> $decodedTorrent
+     * @return array<
+     *     int,
+     *     array{
+     *         name: string,
+     *         size: int,
+     *     }
+     * >
+     */
+    public static function getTorrentFilesV2(array $decodedTorrent): array
+    {
+        $files = [];
+        
+        if (!isset($decodedTorrent['info']['file tree'])) {
+            return self::getTorrentFiles($decodedTorrent); // Fallback to v1 method
+        }
+        
+        $fileTree = $decodedTorrent['info']['file tree'];
+        self::extractFilesFromTree($fileTree, '', $files);
+        
+        return array_values($files);
+    }
+
+    /**
+     * Recursively extract files from v2 file tree.
+     */
+    private static function extractFilesFromTree(array $tree, string $path, array &$files): void
+    {
+        foreach ($tree as $name => $node) {
+            $currentPath = $path === '' ? $name : $path . '/' . $name;
+            
+            if (isset($node['length'])) {
+                // This is a file
+                $files[] = [
+                    'name' => $currentPath,
+                    'size' => $node['length']
+                ];
+            } else {
+                // This is a directory, recurse
+                self::extractFilesFromTree($node, $currentPath, $files);
+            }
+        }
+    }
+
+    /**
+     * Get compatible torrent files for any version.
+     *
+     * @param array<mixed> $decodedTorrent
+     * @return array<
+     *     int,
+     *     array{
+     *         name: string,
+     *         size: int,
+     *     }
+     * >
+     */
+    public static function getTorrentFilesCompatible(array $decodedTorrent): array
+    {
+        $metaVersion = Bencode::get_meta_version($decodedTorrent);
+        
+        if ($metaVersion >= 2 && isset($decodedTorrent['info']['file tree'])) {
+            return self::getTorrentFilesV2($decodedTorrent);
+        }
+        
+        return self::getTorrentFiles($decodedTorrent);
+    }
+
+    /**
+     * Validate torrent file for any version.
+     */
+    public static function validateTorrent(array $decodedTorrent): array
+    {
+        $errors = [];
+        $metaVersion = Bencode::get_meta_version($decodedTorrent);
+        
+        // Common validations
+        if (!isset($decodedTorrent['info']['name'])) {
+            $errors[] = 'Missing torrent name';
+        }
+        
+        if (!isset($decodedTorrent['info']['piece length'])) {
+            $errors[] = 'Missing piece length';
+        }
+        
+        // Version-specific validations
+        if ($metaVersion >= 2) {
+            $v2Errors = Bencode::validate_v2_torrent($decodedTorrent);
+            $errors = array_merge($errors, $v2Errors);
+        } else {
+            // v1 validations
+            if (!isset($decodedTorrent['info']['pieces'])) {
+                $errors[] = 'Missing pieces for v1 torrent';
+            }
+            
+            if (!isset($decodedTorrent['info']['files']) && !isset($decodedTorrent['info']['length'])) {
+                $errors[] = 'Missing files or length for v1 torrent';
+            }
+        }
+        
+        return $errors;
     }
 }

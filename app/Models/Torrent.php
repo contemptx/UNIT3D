@@ -33,6 +33,11 @@ use Laravel\Scout\Searchable;
  * App\Models\Torrent.
  *
  * @property string                          $info_hash
+ * @property string|null                     $info_hash_v2
+ * @property int                             $meta_version
+ * @property string|null                     $piece_layers
+ * @property array|null                      $file_tree_v2
+ * @property int|null                        $piece_length_v2
  * @property int                             $id
  * @property string                          $name
  * @property string                          $description
@@ -97,6 +102,10 @@ class Torrent extends Model
      * Get the attributes that should be cast.
      *
      * @return array{
+     *     info_hash_v2: 'string',
+     *     meta_version: 'int',
+     *     file_tree_v2: 'array',
+     *     piece_length_v2: 'int',
      *     tmdb_movie_id: 'int',
      *     tmdb_tv_id: 'int',
      *     igdb: 'int',
@@ -115,6 +124,10 @@ class Torrent extends Model
     protected function casts(): array
     {
         return [
+            'info_hash_v2'     => 'string',
+            'meta_version'     => 'int',
+            'file_tree_v2'     => 'array',
+            'piece_length_v2'  => 'int',
             'tmdb_movie_id'    => 'int',
             'tmdb_tv_id'       => 'int',
             'igdb'             => 'int',
@@ -964,5 +977,111 @@ class Torrent extends Model
     protected function makeAllSearchableUsing(Builder $query): Builder
     {
         return $query->selectRaw(self::SEARCHABLE);
+    }
+
+    /**
+     * Get the appropriate info_hash based on version.
+     */
+    public function getEffectiveInfoHash(): string
+    {
+        return match ($this->meta_version) {
+            2 => $this->info_hash_v2 ?? $this->info_hash,
+            3 => $this->info_hash_v2 ?? $this->info_hash, // Prefer v2 for hybrid
+            default => $this->info_hash,
+        };
+    }
+
+    /**
+     * Get info_hash for specific version.
+     */
+    public function getInfoHashForVersion(int $version): ?string
+    {
+        return match ($version) {
+            1 => $this->info_hash,
+            2 => $this->info_hash_v2,
+            default => null,
+        };
+    }
+
+    /**
+     * Check if torrent supports v2.
+     */
+    public function isV2Compatible(): bool
+    {
+        return $this->meta_version >= 2;
+    }
+
+    /**
+     * Check if torrent is hybrid (supports both v1 and v2).
+     */
+    public function isHybrid(): bool
+    {
+        return $this->meta_version === 3;
+    }
+
+    /**
+     * Get torrent files using appropriate method for version.
+     */
+    public function getTorrentFiles(): array
+    {
+        // This would need to be implemented when torrent file data is loaded
+        // For now, return existing files relationship
+        return $this->files->toArray();
+    }
+
+    /**
+     * Generate magnet link with appropriate hash.
+     */
+    public function getMagnetLink(string $passkey, int $preferredVersion = null): ?string
+    {
+        if (!config('torrent.magnet')) {
+            return null;
+        }
+
+        $infoHash = $preferredVersion === 1 && $this->meta_version >= 2 
+            ? $this->info_hash 
+            : $this->getEffectiveInfoHash();
+
+        $announceUrl = route('announce', ['passkey' => $passkey]);
+        $downloadUrl = route('torrent.download.rsskey', [
+            'id' => $this->id, 
+            'rsskey' => auth()->user()->rsskey ?? ''
+        ]);
+
+        return sprintf(
+            'magnet:?dn=%s&xt=urn:btih:%s&as=%s&tr=%s&xl=%d',
+            urlencode($this->name),
+            bin2hex($infoHash),
+            urlencode($downloadUrl),
+            urlencode($announceUrl),
+            $this->size
+        );
+    }
+
+    /**
+     * Scope to find torrents by any info_hash (v1 or v2).
+     */
+    public function scopeByInfoHash(Builder $query, string $infoHash): Builder
+    {
+        $hashLength = strlen($infoHash);
+        
+        if ($hashLength === 20) {
+            // v1 hash
+            return $query->where('info_hash', $infoHash);
+        } elseif ($hashLength === 32) {
+            // v2 hash
+            return $query->where('info_hash_v2', $infoHash);
+        }
+        
+        // Try both if hex string
+        if ($hashLength === 40) {
+            $binaryHash = hex2bin($infoHash);
+            return $query->where('info_hash', $binaryHash);
+        } elseif ($hashLength === 64) {
+            $binaryHash = hex2bin($infoHash);
+            return $query->where('info_hash_v2', $binaryHash);
+        }
+        
+        return $query->whereRaw('1 = 0'); // No match
     }
 }

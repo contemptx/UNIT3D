@@ -1,4 +1,6 @@
 <span class="torrent-icons">
+    <x-torrent.version-badge :torrent="$torrent" class="mr-1" />
+    
     @if ($torrent->seeding)
         <i
             class="{{ config('other.font-awesome') }} fa-arrow-circle-up text-success torrent-icons"

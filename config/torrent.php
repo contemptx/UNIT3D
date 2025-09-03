@@ -69,4 +69,29 @@ return [
     */
 
     'magnet' => 0,
+
+    /*
+    |--------------------------------------------------------------------------
+    | BitTorrent v2 Support
+    |--------------------------------------------------------------------------
+    |
+    | Enable/Disable BitTorrent v2 and hybrid torrent support
+    |
+    */
+
+    'v2_support' => true,
+    'hybrid_torrents' => true,
+    'force_piece_alignment' => false,
+
+    /*
+    |--------------------------------------------------------------------------
+    | v2 Validation
+    |--------------------------------------------------------------------------
+    |
+    | Validation settings for v2 torrents
+    |
+    */
+
+    'v2_min_piece_length' => 16384, // 16KB minimum
+    'v2_max_piece_layers_size' => 10485760, // 10MB max piece layers
 ];

@@ -98,7 +98,19 @@ class StoreTorrentRequest extends FormRequest
                         }
                     }
 
-                    $torrent = Torrent::withoutGlobalScope(ApprovedScope::class)->where('info_hash', '=', Bencode::get_infohash($decodedTorrent))->first();
+                    $infoHashV1 = Bencode::get_infohash($decodedTorrent);
+                    $metaVersion = Bencode::get_meta_version($decodedTorrent);
+                    $infoHashV2 = $metaVersion >= 2 ? Bencode::get_infohash_v2($decodedTorrent) : null;
+                    
+                    // Check for existing torrents with same info_hash (v1 or v2)
+                    $torrent = Torrent::withoutGlobalScope(ApprovedScope::class)
+                        ->where(function ($query) use ($infoHashV1, $infoHashV2) {
+                            $query->where('info_hash', '=', $infoHashV1);
+                            if ($infoHashV2) {
+                                $query->orWhere('info_hash_v2', '=', $infoHashV2);
+                            }
+                        })
+                        ->first();
 
                     if ($torrent !== null) {
                         match ($torrent->status) {

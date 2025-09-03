@@ -263,4 +263,114 @@ class Bencode
     {
         return isset($t['piece layers']);
     }
+
+    /**
+     * Get BitTorrent v2 info_hash (SHA-256).
+     */
+    public static function get_infohash_v2($t): string
+    {
+        return hash('sha256', (string) self::bencode($t['info']), true);
+    }
+
+    /**
+     * Determine torrent meta version.
+     * 
+     * @return int 1=v1, 2=v2, 3=hybrid
+     */
+    public static function get_meta_version($t): int
+    {
+        $hasV1Hash = isset($t['info']['pieces']);
+        $hasV2Hash = isset($t['info']['meta version']) && $t['info']['meta version'] === 2;
+        $hasPieceLayers = isset($t['piece layers']);
+        
+        if ($hasV2Hash && $hasPieceLayers) {
+            return $hasV1Hash ? 3 : 2; // hybrid : pure v2
+        }
+        
+        return 1; // v1
+    }
+
+    /**
+     * Extract piece layers for v2 torrents.
+     */
+    public static function get_piece_layers($t): ?string
+    {
+        if (!isset($t['piece layers'])) {
+            return null;
+        }
+        
+        return base64_encode(self::bencode($t['piece layers']));
+    }
+
+    /**
+     * Get v2 file tree structure.
+     */
+    public static function get_file_tree_v2($t): ?array
+    {
+        if (!isset($t['info']['file tree'])) {
+            return null;
+        }
+        
+        return $t['info']['file tree'];
+    }
+
+    /**
+     * Get piece length for v2 torrents.
+     */
+    public static function get_piece_length_v2($t): ?int
+    {
+        if (!isset($t['info']['piece length'])) {
+            return null;
+        }
+        
+        return (int) $t['info']['piece length'];
+    }
+
+    /**
+     * Validate v2 torrent structure.
+     */
+    public static function validate_v2_torrent($t): array
+    {
+        $errors = [];
+        
+        if (!isset($t['info']['meta version']) || $t['info']['meta version'] !== 2) {
+            $errors[] = 'Missing or invalid meta version for v2 torrent';
+        }
+        
+        if (!isset($t['info']['piece length'])) {
+            $errors[] = 'Missing piece length';
+        } else {
+            $pieceLength = (int) $t['info']['piece length'];
+            // Piece length must be power of 2 and >= 16KB
+            if ($pieceLength < 16384 || ($pieceLength & ($pieceLength - 1)) !== 0) {
+                $errors[] = 'Invalid piece length: must be power of 2 and >= 16KB';
+            }
+        }
+        
+        if (!isset($t['info']['file tree'])) {
+            $errors[] = 'Missing file tree for v2 torrent';
+        }
+        
+        if (!isset($t['piece layers'])) {
+            $errors[] = 'Missing piece layers for v2 torrent';
+        }
+        
+        return $errors;
+    }
+
+    /**
+     * Get v2 compatible meta information.
+     */
+    public static function get_meta_v2($t): array
+    {
+        $result = self::get_meta($t); // Get base meta
+        
+        if (self::get_meta_version($t) >= 2) {
+            $result['piece_length_v2'] = self::get_piece_length_v2($t);
+            $result['file_tree_v2'] = self::get_file_tree_v2($t);
+            $result['piece_layers'] = self::get_piece_layers($t);
+        }
+        
+        return $result;
+    }
 }
