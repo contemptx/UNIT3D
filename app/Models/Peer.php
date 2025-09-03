@@ -38,6 +38,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int                             $user_id
  * @property bool                            $connectable
  * @property bool                            $active
+ * @property int                             $hash_version
  */
 class Peer extends Model
 {

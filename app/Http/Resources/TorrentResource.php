@@ -136,8 +136,12 @@ class TorrentResource extends JsonResource
                 'region_id'        => $this->when($this->region_id !== null, $this->region_id),
                 'created_at'       => $this->created_at,
                 'download_link'    => route('torrent.download.rsskey', ['id' => $this->id, 'rsskey' => auth(AuthGuard::API->value)->user()->rsskey]),
-                'magnet_link'      => $this->when(config('torrent.magnet') === true, 'magnet:?dn='.$this->name.'&xt=urn:btih:'.bin2hex($this->info_hash).'&as='.route('torrent.download.rsskey', ['id' => $this->id, 'rsskey' => auth(AuthGuard::API->value)->user()->rsskey]).'&tr='.route('announce', ['passkey' => auth('api')->user()->passkey]).'&xl='.$this->size),
+                'magnet_link'      => $this->when(config('torrent.magnet') === true, $this->getMagnetLink(auth('api')->user()->passkey)),
+                'magnet_link_v1'   => $this->when(config('torrent.magnet') === true && $this->meta_version >= 2, $this->getMagnetLink(auth('api')->user()->passkey, 1)),
                 'details_link'     => route('torrents.show', ['id' => $this->id]),
+                'meta_version'     => $this->meta_version ?? 1,
+                'is_hybrid'        => $this->when($this->meta_version === 3, true),
+                'is_v2_compatible' => $this->when($this->meta_version >= 2, true),
             ],
         ];
     }
